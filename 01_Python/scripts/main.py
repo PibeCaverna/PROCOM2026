@@ -87,11 +87,40 @@ class RaisedCosineFilter:
   def get_coefficients(self):
     return self.taps
 
+# Handler de comandos
+def handler(cmd, filtros):
+  if cmd.startswith("filtro"):
+    try:
+      args = cmd[cmd.index("(")+1:cmd.index(")")].split(",")
+      alpha, span, sps = float(args[0]), int(args[1]), int(args[2])
+      rrc = args[3].strip() != "false" if len(args) > 3 else True
+      filtros.append(RaisedCosineFilter(alpha, span, sps, rrc))
+      return(f"Filtro creado: alpha={alpha}, span={span}, sps={sps}, rrc={rrc}")
+    except Exception as e: print(f"Error: {e}")
+
+  if cmd == "plot":
+    if not filtros: return "Sin filtros"
+    fig, ejes = plt.subplots(2, 1, figsize=(10, 8))
+    for f in filtros:
+      t = np.arange(len(f.taps)) / f.sps - f.span / 2
+      etiqueta = f"α={f.alpha} span={f.span} sps={f.sps} {'RRC' if f.rrc else 'RC'}"
+      H = np.fft.fftshift(np.fft.fft(f.taps, 1024))
+      freq = np.linspace(-0.5, 0.5, 1024, endpoint=False)
+      ejes[0].plot(freq, 20 * np.log10(np.abs(H) + 1e-6), label=etiqueta)
+      ejes[1].plot(freq, np.angle(H), label=etiqueta)
+    for eje, titulo, ylabel in zip(
+      ejes,
+      ["Módulo", "Fase"],
+      ["Magnitud [dB]", "Fase [rad]"]
+    ):
+      eje.set(title=titulo, xlabel="Frecuencia Normalizada", ylabel=ylabel)
+      eje.grid(True); eje.legend(loc="upper right")
+    plt.tight_layout(); plt.show()
+    return f"{len(filtros)} filtro(s) dibujados"
+
 # Creación del "Puerto serie"
 puerto = serial.serial_for_url('loop://', timeout=1)
 
-#def crearfiltro(prompt):
-  
 
 # Init
 puerto.isOpen()
@@ -99,16 +128,21 @@ puerto.timeout=None
 puerto.flushInput()
 puerto.flushOutput()
 
-greeter = ["Procom 2026 \n",
-           "ingrese quit para finalizar el programa\n",
-           "ingrese filtro(alfa, span, sps, rrc) para crear un filtro\n",
-           "ingrese plot para dibujar los filtros\n"]
+filtros = []
+
+greeter = [79*"-",
+           "Procom 2026",
+           "Ingrese chau para finalizar el programa",
+           "Ingrese filtro(alfa, span, sps, rrc) para crear un filtro",
+           "Ingrese plot para dibujar los filtros\n"]
 for line in greeter: print(line)
 
 # "App" de interacción
 while puerto.isOpen():
   tx = input("> ").casefold()
-  if tx == "chau": puerto.close()
+  if tx == "chau": 
+      puerto.close()
+      print(79*"-")
   else:
     # mando el comando por tx
     tx_v = []
@@ -117,5 +151,4 @@ while puerto.isOpen():
     # recibo el comando en rx
     rx = ""
     while puerto.inWaiting() > 0: rx += puerto.read(1).decode()
-    if rx != "": print("< "+ rx)
-
+    if rx != "" and (r := handler(rx, filtros)): print("< " + r)
